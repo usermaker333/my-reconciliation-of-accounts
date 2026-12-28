@@ -265,3 +265,5 @@ $('restore').onchange=async e=>{try{const list=JSON.parse(await e.target.files[0
 $('run').addEventListener('click',e=>{if(e.isTrusted&&last)$('out').scrollIntoView()});
 const now=new Date();$('to').value=new Date(now-now.getTimezoneOffset()*6e4).toISOString().slice(0,10);
 </script></body></html>
+
+
