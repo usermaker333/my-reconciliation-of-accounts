@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ledger reconciliation</title>
+<meta name="claude:search" content="A ledger reconciliation tool for accounts payable and supplier statements. Upload two parties’ Excel, CSV, PDF or photo ledgers, check the rows, and see matched and unmatched entries, balances and suggested actions, and save each reconciliation to a history.">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&display=swap');
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#eef1f8;--card:#fff;--ink:#151b33;--soft:#59617d;--line:#d5daea;--acc:#3b42c4;--on:#fff;--a:#0d8a80;--b:#a23b86;--g:#d5f2df;--y:#fdefb8;--r:#fbd7d7;--gs:#1f9d55;--ys:#d99a00;--rs:#d64545;--head:#1b2150}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1222;--card:#1a1e35;--ink:#eceefa;--soft:#a7adc9;--line:#333a5c;--acc:#9aa0ff;--on:#0f1222;--a:#4fd1c5;--b:#f08ad2;--g:#173f2b;--y:#4a3d0c;--r:#522529;--head:#252c66}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f1222;--card:#1a1e35;--ink:#eceefa;--soft:#a7adc9;--line:#333a5c;--acc:#9aa0ff;--on:#0f1222;--a:#4fd1c5;--b:#f08ad2;--g:#173f2b;--y:#4a3d0c;--r:#522529;--head:#252c66}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'IBM Plex Sans',system-ui,sans-serif}
+main{max-width:1040px;margin:auto;padding:14px}
+header{background:var(--head);color:#fff;border-radius:18px;padding:20px}header h1{margin:0;font-size:1.7rem}header p{margin:6px 0 0;opacity:.85}
+nav{display:flex;gap:8px;margin:12px 0}nav button{margin:0}nav button[aria-pressed=false]{background:var(--card);color:var(--ink)}
+h2{font-size:1.15rem;margin:22px 0 8px}
+label{display:block;margin:8px 0;font-size:.9rem;color:var(--soft)}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%}
+button{background:var(--acc);border-color:var(--acc);color:var(--on);font-weight:600;margin:6px 0;cursor:pointer}
+:focus-visible{outline:3px solid var(--ys);outline-offset:2px}
+input[type=checkbox]{width:20px;height:20px;vertical-align:middle}input[type=file]{border:2px dashed var(--acc);padding:18px 10px}
+#sides,.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px}
+#sides section,.box,article,details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+#secA{border-top:6px solid var(--a)!important}#secB{border-top:6px solid var(--b)!important}#secA h2,#secB h2{margin-top:0}
+article,details{margin:8px 0;overflow-wrap:anywhere}article{border-left:6px solid var(--line)}
+.Exact{background:var(--g)!important;border-left-color:var(--gs)!important}.Partial{background:var(--y)!important;border-left-color:var(--ys)!important}.Unreconciled{background:var(--r)!important;border-left-color:var(--rs)!important}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.tiles div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}.tiles b{display:block;font-size:1.25rem}
+.bar{display:flex;height:16px;border-radius:8px;overflow:hidden;margin:12px 0;background:var(--line)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.num,.tiles b{font-variant-numeric:tabular-nums}.scroll{max-height:420px;overflow:auto}#msg{color:var(--rs);font-weight:600}
+@media print{.noprint,nav{display:none}.scroll{max-height:none}}
+</style></head><body><main>
+<header><h1>Ledger reconciliation</h1><p>Compare two parties’ books, find every difference and keep a record.</p></header>
+<nav><button id="tabW" aria-pressed="true">Reconcile</button><button id="tabH" aria-pressed="false">History</button></nav>
+<div id="work">
+<div class="noprint">
+<div class="two"><label>Party A (my books)<input id="nA" value="Party A"></label><label>Party B<input id="nB" value="Party B"></label></div>
+<label>Reconciliation basis<select id="basis"><option value="A">My ledger (A)</option><option value="B">Counterparty ledger (B)</option></select></label>
+<h2>1. Add both ledgers</h2><div id="sides"></div>
+<h2>2. Check settings and reconcile</h2><div class="box">
+<label><input type="checkbox" id="all" checked> Reconcile the complete ledger (all dates)</label>
+<div class="two"><label>Period start<input type="date" id="from" value="2026-07-01" disabled></label><label>Period end<input type="date" id="to" value="2026-12-27" disabled></label>
+<label>Date tolerance (days)<input type="number" id="tdays" value="3" min="0"></label><label>Amount tolerance (PKR)<input inputmode="decimal" id="tamt" value="0"></label></div>
+<label><input type="checkbox" id="grp" checked> Suggest one-to-many and many-to-one matches</label>
+<label>Largest group (entries)<select id="gmax"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></label>
+<label><input type="checkbox" id="checked"> I have checked all photo and scan (OCR) rows against the originals</label>
+<button id="run">Reconcile</button>
+<button id="clear">Clear and start new</button></div>
+</div>
+<p id="msg" role="alert"></p><div id="out"></div></div>
+<div id="hist" hidden><h2>Saved reconciliations</h2><p>History is kept in this browser on this device only. Download a backup to move it or keep it safe.</p><input id="find" placeholder="Search by name or party" aria-label="Search history"><div id="list"></div><button id="backup">Download backup</button><label>Restore from a backup file<input type="file" id="restore" accept=".json"></label><p id="hmsg" role="status"></p></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const data={A:[],B:[]},rejected=new Set(),audit=[],mine=[];let last=null;
+const paisa=v=>{let s=String(v??'').replace(/pkr|rs\.?|,|\s/gi,'');if(s===''||s==='-')return 0;
+ if(/^\(.*\)$/.test(s))s='-'+s.slice(1,-1);const m=s.match(/^(-?)(\d*)(?:\.(\d*))?$/);if(!m||!(m[2]||m[3]))return null;
+ const f=(m[3]||'')+'000';return(m[1]?-1:1)*(+m[2]*100+ +f.slice(0,2)+(f[2]>='5'?1:0))};
+const fmt=p=>(Math.abs(p)/100).toLocaleString('en-PK',{minimumFractionDigits:2});
+const drcr=p=>fmt(p)+(p>0?' Dr':p<0?' Cr':'');
+function toDate(v){let y,m,d,x;const s=String(v).trim();
+ if(typeof v==='number'&&v>20000&&v<80000)return new Date(Date.UTC(1899,11,30)+Math.floor(v)*864e5).toISOString().slice(0,10);
+ if(x=s.match(/^(\d{4})[-/.](\d\d?)[-/.](\d\d?)/))[,y,m,d]=x;
+ else if(x=s.match(/^(\d\d?)[-/. ](\d\d?|[a-z]{3,})[-/. ](\d\d(?:\d\d)?)$/i)){[,d,m,y]=x;if(isNaN(m))m='janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(m.slice(0,3).toLowerCase())/3+1;if(y<100)y=2000+ +y}
+ else return null;
+ const t=new Date(Date.UTC(y,m-1,d));return t.getUTCMonth()==m-1&&t.getUTCDate()==+d?t.toISOString().slice(0,10):null}
+const PAT={date:/date/,ref:/ref|voucher|invoice|bill|vch|doc/,desc:/desc|particular|narration|detail/,debit:/debit|^dr/,credit:/credit|^cr/,balance:/balance/};
+function header(row){const m={};row.forEach((c,i)=>{for(const k in PAT)if(!(k in m)&&PAT[k].test(String(c).trim().toLowerCase())){m[k]=i;break}});return'date'in m&&'debit'in m&&'credit'in m?m:null}
+function makeRow(o,source){const r={date:'',ref:'',desc:'',debit:'',credit:'',balance:'',...o,source};
+ const d=toDate(r.date);if(d)r.date=d;
+ r.include=!/opening|closing|b\/f|c\/f|brought|carried|total|balance/i.test(r.desc+' '+r.ref+' '+r.date);return r}
+function fromGrid(g,name){const h=g.slice(0,30).findIndex(header);if(h<0)return[];const m=header(g[h]);
+ return g.slice(h+1).map((r,i)=>[r,i]).filter(([r])=>r.some(c=>String(c).trim())).map(([r,i])=>makeRow(Object.fromEntries(Object.entries(m).map(([k,j])=>[k,r[j]??''])),name+' row '+(h+i+2)))}
+// lines: top to bottom, each a list of {s:text, x:centre}
+function mapLines(lines,label,st,out){lines.forEach((l,n)=>{l.sort((a,b)=>a.x-b.x);const h=header(l.map(c=>c.s));
+ if(h){st.cols=Object.entries(h).map(([k,j])=>({k,x:l[j].x}));l.forEach((c,j)=>{if(!Object.values(h).includes(j))st.cols.push({k:'other',x:c.x})});return}
+ if(!st.cols)return;const o={};for(const c of l){const k=st.cols.reduce((a,b)=>Math.abs(b.x-c.x)<Math.abs(a.x-c.x)?b:a).k;o[k]=o[k]?o[k]+' '+c.s:c.s}
+ delete o.other;out.push(makeRow(o,`${label} line ${n+1}`))})}
+let worker=null;
+async function ocr(image,label,st,out){
+ if(!window.Tesseract)throw Error('the photo reader did not load. Check your internet connection');
+ alertMsg('Reading '+label+'. The first photo can take a minute.');
+ try{worker=worker||await Promise.race([Tesseract.createWorker('eng'),new Promise((_,no)=>setTimeout(()=>no(Error()),90000))])}
+ catch(e){throw Error('photo reading is not available here. Open the downloaded or GitHub copy in a browser with internet')}
+ const{data:d}=await worker.recognize(image),before=out.length;
+ const lines=(d.lines||[]).map(l=>{const cells=[];for(const w of l.words){const c=cells[cells.length-1],h=w.bbox.y1-w.bbox.y0;
+   if(c&&w.bbox.x0-c.x1<h){c.s+=' '+w.text;c.x1=w.bbox.x1}else cells.push({s:w.text,x0:w.bbox.x0,x1:w.bbox.x1})}
+  return cells.map(c=>({s:c.s.replace(/^[|\[\]]+|[|\[\]]+$/g,'').trim(),x:(c.x0+c.x1)/2})).filter(c=>c.s)}).filter(l=>l.length);
+ mapLines(lines,label,st,out);
+ if(out.length===before)lines.forEach((l,n)=>{const t=l.map(c=>c.s).join(' '),m=t.match(/\d{1,4}[-\/.](\d{1,2}|[A-Za-z]{3})[-\/.]\d{2,4}/);out.push(makeRow({date:m?m[0]:'',desc:t},`${label} line ${n+1}`))});
+ for(let i=before;i<out.length;i++){out[i].ocr=true;out[i].source+=' (OCR, check against the image)'}
+ alertMsg('')}
+async function readPdf(buf,name){const pdf=await pdfjsLib.getDocument({data:buf}).promise,out=[],st={cols:null};
+ for(let p=1;p<=pdf.numPages;p++){const page=await pdf.getPage(p),items=(await page.getTextContent()).items.filter(i=>i.str.trim()),lines=new Map();
+  if(!items.length){const v=page.getViewport({scale:2.5}),c=document.createElement('canvas');c.width=v.width;c.height=v.height;await page.render({canvasContext:c.getContext('2d'),viewport:v}).promise;await ocr(c,`${name} page ${p}`,st,out);continue}
+  for(const i of items){const y=Math.round(i.transform[5]/3);if(!lines.has(y))lines.set(y,[]);lines.get(y).push({s:i.str.trim(),x:i.transform[4]+i.width/2})}
+  mapLines([...lines].sort((a,b)=>b[0]-a[0]).map(x=>x[1]),`${name} page ${p}`,st,out)}
+ return out}
+const seenFiles={A:new Set(),B:new Set()};
+async function load(side,files){$('checked').checked=false;for(const f of files){try{
+  const buf=await f.arrayBuffer(),hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',buf))].join();
+  if(seenFiles[side].has(hash))throw Error('identical file already loaded');
+  let rows=[];
+  if(/\.pdf$/i.test(f.name))rows=await readPdf(buf,f.name);
+  else if(/\.(jpe?g|png)$/i.test(f.name)||/^image\/(jpeg|png)$/.test(f.type))await ocr(f,f.name,{cols:null},rows);
+  else{const csv=/\.csv$/i.test(f.name),wb=XLSX.read(csv?new TextDecoder().decode(buf):buf,{type:csv?'string':'array',raw:true});
+   for(const s of wb.SheetNames)rows.push(...fromGrid(XLSX.utils.sheet_to_json(wb.Sheets[s],{header:1,defval:'',raw:true}),f.name+' '+s))}
+  if(!rows.length)throw Error('no rows found. It needs Date, Debit and Credit headings; for photos, use a sharp, straight, well-lit picture');
+  seenFiles[side].add(hash);data[side].push(...rows.map(r=>({...r,file:f.name,hash,size:f.size})));
+ }catch(e){alertMsg(f.name+': '+e.message)}}review(side);autoOpen(side)}
+const alertMsg=t=>$('msg').textContent=t;
+function review(s){const files=[...new Set(data[s].map(r=>r.file))];
+ $('list'+s).innerHTML=files.map(n=>{const r=data[s].find(x=>x.file===n);return`<button data-rm="${esc(n)}">Remove ${esc(n)} (${Math.ceil(r.size/1024)} KB)</button>`}).join('')+
+ (data[s].length?`<details><summary>Check ${data[s].length} rows</summary><div class="scroll">`+data[s].map((r,i)=>`<article data-i="${i}"><label><input type="checkbox" data-k="include" ${r.include?'checked':''}> Include: ${esc(r.source)}</label><div class="two">`+['date','ref','desc','debit','credit'].map(k=>`<label>${k}<input data-k="${k}" value="${esc(r[k])}"></label>`).join('')+'</div></article>').join('')+'</div></details>':'')}
+const manual={A:false,B:false};
+const bal=v=>{const m=String(v).trim().match(/^(.*?)\s*(dr|cr)?\.?$/i);return{n:paisa(m[1]),side:m[2]?m[2].toLowerCase()==='dr'?1:-1:0}};
+const isOpen=r=>/opening|b\/f|brought/i.test(r.desc+' '+r.ref+' '+r.date);
+function autoOpen(s){if(manual[s])return;const byDate=(a,b)=>String(toDate(a.date)||'').localeCompare(String(toDate(b.date)||''));
+ let v=0,side=0,note=data[s].length?'No opening balance found. Enter it if there is one.':'';
+ const o=data[s].filter(isOpen).sort(byDate)[0];
+ if(o){const dr=paisa(o.debit),cr=paisa(o.credit),b=bal(o.balance);
+  if(dr&&!cr){v=dr;side=1}else if(cr&&!dr){v=cr;side=-1}else if(b.n!==null){v=Math.abs(b.n);side=b.side}
+  note=`Picked from ${o.source}. ${side?'Please confirm it.':'Debit/Credit is not stated: check the nature.'}`}
+ else{const f=data[s].find(r=>r.include);if(f){const b=bal(f.balance),dr=paisa(f.debit),cr=paisa(f.credit);
+  if(b.side&&b.n!==null&&dr!==null&&cr!==null){const x=b.n*b.side-(dr-cr);v=Math.abs(x);side=x<0?-1:1;note=`Calculated from the running balance at ${f.source}. Please confirm it.`}}}
+ $('ob'+s).value=(v/100).toFixed(2);if(side)$('side'+s).value=String(side);$('note'+s).textContent=note}
+for(const s of 'AB'){$('sides').insertAdjacentHTML('beforeend',`<section id="sec${s}"><h2>Party ${s} ledger</h2><label>Statements (Excel, CSV, PDF, JPG, PNG)<input type="file" id="f${s}" multiple accept=".pdf,.csv,.xls,.xlsx,.jpg,.jpeg,.png,image/jpeg,image/png"></label><div id="list${s}"></div><p id="note${s}"></p><button id="add${s}">Add a row by hand</button><div class="two"><label>Opening balance (start of files)<input inputmode="decimal" id="ob${s}" value="0"></label><label>Nature<select id="side${s}"><option value="1">Debit</option><option value="-1" ${s==='B'?'selected':''}>Credit</option></select></label></div></section>`);
+ $('f'+s).onchange=async e=>{await load(s,[...e.target.files]);e.target.value=''};
+ $('add'+s).onclick=()=>{data[s].push({...makeRow({},'Manual row '+(data[s].length+1)),file:'Manual',size:0});review(s);$('list'+s).querySelector('details').open=true};
+ $('sec'+s).addEventListener('change',e=>{const k=e.target.dataset.k;if(!k)return;const r=data[s][e.target.closest('article').dataset.i],v=k==='include'?e.target.checked:e.target.value;audit.push([new Date().toISOString(),`${r.source}: ${k} changed from ${r[k]} to ${v}`]);r[k]=v;$('out').innerHTML='';last=null});
+ $('list'+s).addEventListener('click',e=>{const n=e.target.dataset.rm;if(!n)return;const r=data[s].find(x=>x.file===n);seenFiles[s].delete(r.hash);data[s]=data[s].filter(x=>x.file!==n);audit.push([new Date().toISOString(),'Removed '+n]);$('out').innerHTML='';last=null;review(s);autoOpen(s)});
+ $('ob'+s).oninput=$('side'+s).onchange=()=>{manual[s]=true;$('note'+s).textContent='Entered by hand'};}
+const sg=t=>t.dr-t.cr,sum=a=>a.reduce((n,t)=>n+sg(t),0),key=t=>String(t.ref).toUpperCase().replace(/[^A-Z0-9]/g,''),days=(a,b)=>Math.abs(Date.parse(a.date)-Date.parse(b.date))/864e5;
+function sim(a,b){const g=s=>new Set(s.toLowerCase().match(/(?=(..))/g)&&[...s.toLowerCase()].slice(1).map((c,i)=>s.toLowerCase()[i]+c)),x=g(a.desc),y=g(b.desc);return x.size+y.size?2*[...x].filter(v=>y.has(v)).length/(x.size+y.size):0}
+function match(A,B,days0,tol,gmax){const fa=new Set(A),fb=new Set(B),rows=[];
+ const id=(a,b)=>a.map(t=>t.source)+'|'+b.map(t=>t.source);
+ const add=(a,b,status,why)=>{rows.push({a,b,status,why,id:id(a,b),diff:sum(a)+sum(b)});a.forEach(t=>fa.delete(t));b.forEach(t=>fb.delete(t))};
+ for(const g of mine){const a=A.filter(t=>g.a.includes(t.source)),b=B.filter(t=>g.b.includes(t.source));
+  if(a.length===g.a.length&&b.length===g.b.length&&[...a].every(t=>fa.has(t))&&b.every(t=>fb.has(t)))add(a,b,sum(a)+sum(b)?'Partial':'Exact','Matched by you')}
+ const pass=(test,status,why)=>{const c=[];for(const a of fa)for(const b of fb)if(test(a,b)&&!rejected.has(id([a],[b])))c.push([Math.abs(sg(a)+sg(b)),days(a,b),-sim(a,b),a,b]);
+  c.sort((p,q)=>p[0]-q[0]||p[1]-q[1]||p[2]-q[2]);for(const[,,,a,b]of c)if(fa.has(a)&&fb.has(b))add([a],[b],status,why)};
+ const ref=(a,b)=>key(a)&&key(a)===key(b),eq=(a,b)=>sg(a)===-sg(b),mir=(a,b)=>sg(a)*sg(b)<0,near=(a,b)=>days(a,b)<=days0;
+ pass((a,b)=>ref(a,b)&&eq(a,b)&&near(a,b),'Exact','Reference, amount and date agree');
+ pass((a,b)=>!key(a)&&!key(b)&&eq(a,b)&&!days(a,b)&&sim(a,b)>=.8,'Exact','Amount, date and description agree');
+ pass((a,b)=>ref(a,b)&&eq(a,b),'Partial','Same reference and amount, dates differ');
+ pass((a,b)=>ref(a,b)&&sg(a)===sg(b),'Unreconciled','Debit/credit reversal');
+ pass((a,b)=>ref(a,b)&&mir(a,b)&&Math.abs(sg(a)+sg(b))<=tol,'Partial','Amount differs within tolerance');
+ pass((a,b)=>ref(a,b)&&mir(a,b),'Unreconciled','Same reference, significant amount difference');
+ pass((a,b)=>mir(a,b)&&near(a,b)&&Math.abs(sg(a)+sg(b))<=tol,'Partial','Amount and date fit, references differ or are missing');
+ for(const isA of[true,false]){for(const s of[...(isA?fa:fb)]){
+  const c=[...(isA?fb:fa)].filter(t=>mir(s,t)&&near(s,t)&&Math.abs(sg(t))<Math.abs(sg(s))+tol).sort((p,q)=>days(s,p)-days(s,q)).slice(0,20),found=[];
+  const go=(start,g,n)=>{if(found.length>1)return;if(g.length===n){const a=isA?[s]:g,b=isA?g:[s];if(Math.abs(sg(s)+sum(g))<=tol&&!rejected.has(id(a,b)))found.push([a,b]);return}for(let i=start;i<c.length;i++)go(i+1,[...g,c[i]],n)};
+  for(let n=2;n<=gmax&&!found.length;n++)go(0,[],n);
+  if(found.length)add(...found[0],'Partial',(isA?'One-to-many':'Many-to-one')+' group match'+(found.length>1?', other combinations exist, verify':''))}}
+ for(const a of[...fa])add([a],[],'Unreconciled','In Party A only');for(const b of[...fb])add([],[b],'Unreconciled','In Party B only');return rows}
+function duplicates(L){const seen=new Map(),d=new Set();for(const t of L){const k=(key(t)||t.date+t.desc.toLowerCase())+'|'+sg(t);if(seen.has(k)){d.add(t);d.add(seen.get(k))}else seen.set(k,t)}return d}
+function advice(r,d){const text=[...r.a,...r.b].map(t=>t.desc).join(' '),doc=/pay|chq|cheque|bank|receipt|transfer/i.test(text)?'bank statement and voucher':/credit note/i.test(text)?'credit note':/debit note/i.test(text)?'debit note':'invoice, GRN and purchase order';
+ const one=!r.a.length||!r.b.length,who=!r.a.length?'Party A':!r.b.length?'Party B':'Both';
+ if([...r.a,...r.b].some(t=>d.has(t))&&one)return['Possible duplicate posting',`Check the ${doc}. Reverse only if confirmed.`,r.a.length?'Party A':'Party B'];
+ if(one)return['Missing entry or timing difference',`Verify the ${doc}, then post the mirror entry if confirmed.`,who];
+ if(r.why.includes('reversal'))return['Posted on the wrong side',`Verify the ${doc}; the party in error reverses and reposts.`,who];
+ if(r.diff)return['Possible tax deduction, discount, short payment or typing error',`Verify the ${doc} and any tax certificate, then agree the amount.`,who];
+ return r.status==='Partial'?['Posting date or reference differs',`Confirm against the ${doc}. No amount adjustment.`,who]:['','','']}
+$('run').onclick=()=>{alertMsg('');$('out').innerHTML='';last=null;
+ const all=$('all').checked,from=all?'0000':$('from').value,to=all?'9999':$('to').value,tol=paisa($('tamt').value),td=+$('tdays').value,errs=[],L={},O={},skip={},prior={};
+ if(tol===null||tol<0||td<0)errs.push('Tolerances must be positive numbers');
+ for(const s of 'AB'){L[s]=[];skip[s]=0;prior[s]=0;const o=paisa($('ob'+s).value);if(o===null||o<0)errs.push(`Party ${s} opening balance is invalid`);O[s]=o*+$('side'+s).value;
+  for(const r of data[s]){if(!r.include){skip[s]++;continue}const d=toDate(r.date),dr=paisa(r.debit),cr=paisa(r.credit);
+   if(!d||dr===null||cr===null||!dr===!cr){errs.push(r.source+': needs a date and either a debit or a credit');continue}
+   if(d<from)prior[s]+=dr-cr;if(d<from||d>to){skip[s]++;continue}L[s].push({date:d,ref:String(r.ref),desc:String(r.desc),dr,cr,source:s+' '+r.source})}
+  O[s]+=prior[s];
+  if(!data[s].length)errs.push(`Add Party ${s} entries`)}
+ if(['A','B'].some(s=>data[s].some(r=>r.ocr&&r.include))&&!$('checked').checked)errs.unshift('Check the OCR rows and tick the confirmation box');
+ if(errs.length)return alertMsg('Fix or untick: '+errs.slice(0,8).join('; ')+(errs.length>8?` and ${errs.length-8} more`:''));
+ const rows=match(L.A,L.B,td,tol,$('grp').checked?+$('gmax').value:0),dup=new Set([...duplicates(L.A),...duplicates(L.B)]);
+ const cA=O.A+sum(L.A),cB=O.B+sum(L.B),net=cA+cB,open=O.A+O.B,check=open+rows.reduce((n,r)=>n+r.diff,0);
+ if(check!==net)return alertMsg('Totals do not tie. Do not use this result.');
+ const p=$('basis').value,q=p==='A'?'B':'A',C={A:cA,B:cB},onlyQ=rows.filter(r=>!r[p.toLowerCase()].length).reduce((n,r)=>n+r.diff,0);
+ const count=s=>rows.filter(r=>r.status===s).length,amt=f=>rows.filter(f).reduce((n,r)=>n+[...r.a,...r.b].reduce((m,t)=>m+Math.abs(sg(t)),0),0);
+ const status=!count('Unreconciled')&&!count('Partial')&&!net&&!open?'Fully reconciled':count('Exact')+count('Partial')?'Partially reconciled':'Reconciliation pending';
+ const S=[['Status',status],['Generated',new Date().toLocaleString()],['Period',all?'Complete ledger':from+' to '+to],['Basis','Party '+p+' ledger']];
+ for(const s of 'AB')S.push([`Party ${s}`,$('n'+s).value],[`${s} opening`,drcr(O[s])],[`${s} total debits`,fmt(L[s].reduce((n,t)=>n+t.dr,0))],[`${s} total credits`,fmt(L[s].reduce((n,t)=>n+t.cr,0))],[`${s} closing`,drcr(C[s])],[`${s} rows excluded`,skip[s]]);
+ S.push(['Opening balance difference',drcr(open)],['Exact lines',count('Exact')],['Partial lines',count('Partial')],['Unreconciled lines',count('Unreconciled')],['Matched amount (both sides)',fmt(amt(r=>r.status!=='Unreconciled'))],['Unmatched amount (both sides)',fmt(amt(r=>r.status==='Unreconciled'))],['Net difference (primary view)',drcr(net)],[`Provisional adjusted balance, ${p} books (if one-sided items are verified)`,drcr(C[p]-onlyQ)]);
+ const warn=[];if(all)for(const s of 'AB'){const c=data[s].filter(r=>/closing|c\/f|carried/i.test(r.desc+' '+r.ref+' '+r.date)).pop();if(!c)continue;
+  const v=Math.abs(paisa(c.debit)||paisa(c.credit)||bal(c.balance).n||0);if(!v)continue;const ok=v===Math.abs(C[s]);S.push([s+' statement closing check',ok?'Agrees':'Differs: statement shows '+fmt(v)]);
+  if(!ok)warn.push(`Party ${s}: statement closing balance ${fmt(v)} does not agree with the calculated ${drcr(C[s])}. Check for missing or misread rows.`)}
+ last={warn,status,net,rows,dup,S,p,q,C,O,open,names:{A:$('nA').value,B:$('nB').value}};render()};
+const COLS=['Sr','A date','A description','A debit','A credit','B date','B description','B debit','B credit','Difference','Status','Remarks','Possible reason','Action (needs your approval)','Who acts','Source'];
+const table=()=>last.rows.map((r,i)=>{const side=a=>[a.map(t=>t.date).join('; '),a.map(t=>t.ref+' '+t.desc).join('; '),a.reduce((n,t)=>n+t.dr,0)/100,a.reduce((n,t)=>n+t.cr,0)/100],all=[...r.a,...r.b];
+ return[i+1,...side(r.a),...side(r.b),r.diff/100,r.status,r.why+(all.some(t=>last.dup.has(t))?'. Possible duplicate':''),...advice(r,last.dup),all.map(t=>t.source).join('; ')]});
+function reports(){const t=table(),{rows,p,q,C,O,open,S,names}=last,head=[COLS];
+ const only=s=>rows.filter(r=>!r[(s==='A'?'b':'a')].length);
+ const item=r=>{const x=[...r.a,...r.b];return[x.map(v=>v.date).join('; '),x.map(v=>v.ref+' '+v.desc).join('; '),-r.diff/100]};
+ const st=[['Date','Particulars (positive = Dr, negative = Cr)','Amount'],['',`Balance as per ${names[p]} books`,C[p]/100],
+  ['',`Remove: entries only in ${names[p]}`,''],...only(p).map(item),['',`Add: entries only in ${names[q]}`,''],...only(q).map(item),
+  ['','Differences on matched lines',-rows.filter(r=>r.a.length&&r.b.length).reduce((n,r)=>n+r.diff,0)/100],['','Opening balance difference',-open/100],
+  ['',`Balance as per ${names[q]} books, seen from ${names[p]} side`,-C[q]/100||0]];
+ const ledger=(i,n)=>[['Sr',n+' date',n+' description','Debit','Credit','Status','Remarks'],...t.filter(r=>r[i]).map(r=>[r[0],...r.slice(i,i+4),r[10],r[11]])];
+ const post=r=>{const x=rows[r[0]-1];if(x.why.includes('reversal'))return'Party at fault reverses and reposts';
+  if(!x.a.length||!x.b.length)return`Party ${x.a.length?'B':'A'} ledger: ${x.diff>0?'Cr':'Dr'} ${fmt(x.diff)}`;return`Verify first. Difference ${fmt(x.diff)}`};
+ return{'Reconciliation statement':st,'Summary':[['Item','Value'],...S],'Complete reconciliation':[...head,...t],
+ 'Party A ledger':ledger(1,'A'),'Party B ledger':ledger(5,'B'),
+ ...Object.fromEntries(['Exact','Partial','Unreconciled'].map(s=>[s+' matches'.repeat(s!=='Unreconciled'),[...head,...t.filter(r=>r[10]===s)]])),
+ 'Opening balances':[['Item','Amount'],[names.A,drcr(O.A)],[names.B,drcr(O.B)],['Difference',drcr(open)],['Action',open?'Get both previous period closing confirmations':'Opening balances agree']],
+ 'Difference analysis':[...head,...t.filter(r=>r[10]!=='Exact')],
+ 'Suggested adjustments':[['Sr','Proposed entry (only after your approval)','Reason','Verification','Who acts'],...t.filter(r=>r[10]!=='Exact'&&(r[9]||r[10]==='Unreconciled')).map(r=>[r[0],post(r),r[12],r[13],r[14]])]}}
+function render(){const n=k=>last.rows.filter(r=>r.status===k).length,total=last.rows.length||1,K=['Exact','Partial','Unreconciled'];
+ const tile=(l,v)=>`<div>${esc(l)}<b>${esc(v)}</b></div>`;
+ $('out').innerHTML=`<h2>3. Results: ${esc(last.status)}</h2>${last.warn.map(w=>`<article class="Unreconciled">${esc(w)}</article>`).join('')}
+ <div class="tiles">${tile(last.names.A+' closing',drcr(last.C.A))}${tile(last.names.B+' closing',drcr(last.C.B))}${tile('Net difference',drcr(last.net)||'0.00')}${tile('Opening difference',drcr(last.open)||'0.00')}${K.map(k=>tile(k+' lines',n(k))).join('')}</div>
+ <div class="bar" role="img" aria-label="Share of exact, partial and unreconciled lines">${K.map((k,i)=>`<i style="width:${n(k)/total*100}%;background:var(--${['gs','ys','rs'][i]})"></i>`).join('')}</div>
+ <div class="box noprint"><label>Name this reconciliation<input id="rname" value="${esc(current?.name||last.names.B+' '+new Date().toLocaleDateString())}"></label><button id="save">Save to history</button></div>
+ ${picker()}
+ <details class="noprint"><summary>Reports and downloads</summary><label>Report<select id="rep">${Object.keys(reports()).map(x=>`<option>${x}</option>`).join('')}</select></label><button id="xl" hidden>Download all reports (Excel)</button><button id="csv" hidden>Download this report (CSV)</button><div id="view"></div></details>
+ <details><summary>Full summary</summary>${last.S.map(([k,v])=>`<div>${esc(k)}: <b class="num">${esc(v)}</b></div>`).join('')}</details>
+ <h2>Entries</h2><div class="box noprint cols"><label>Show<select id="flt"><option value="">All lines</option><option>Exact</option><option>Partial</option><option>Unreconciled</option></select></label><label>Sort<select id="sort"><option value="">Matching order</option><option value="d">Date</option><option value="a">Largest difference</option></select></label><label>Search<input id="q"></label></div><div id="cards"></div>`;
+ $('flt').onchange=$('sort').onchange=$('q').oninput=cards;$('rep').onchange=view;$('save').onclick=saveRec;view();cards();enableDownloads()}
+function picker(){const list=s=>last.rows.filter(r=>r.status==='Unreconciled').flatMap(r=>r[s.toLowerCase()]).map(t=>`<label><input type="checkbox" data-pick="${s}" value="${esc(t.source)}" data-v="${sg(t)}"> ${esc(t.date+' '+t.ref+' '+t.desc)} <b>${drcr(sg(t))}</b></label>`).join('')||'<p>No unmatched entries.</p>';
+ return`<details class="noprint"><summary>Match entries yourself (one-to-many or many-to-one)</summary><p>Tick one entry on one side and one or more on the other. To free an entry from a suggested match, reject that match first.</p>${['A','B'].map(s=>`<b>Party ${s}</b><div class="scroll">${list(s)}</div>`).join('')}<p id="tot" role="status"></p><button id="pair">Match selected entries</button></details>`}
+const picked=s=>[...document.querySelectorAll(`[data-pick="${s}"]:checked`)];
+$('out').addEventListener('change',e=>{if(e.target.dataset.pick)$('tot').textContent='Difference of selected entries: '+(drcr([...picked('A'),...picked('B')].reduce((n,c)=>n+ +c.dataset.v,0))||'0')});
+$('out').addEventListener('click',e=>{if(e.target.id!=='pair')return;const a=picked('A').map(c=>c.value),b=picked('B').map(c=>c.value);
+ if(!a.length||!b.length||(a.length>1&&b.length>1)){$('tot').textContent='Tick exactly one entry on one side, and at least one on the other.';return}
+ mine.push({a,b});audit.push([new Date().toISOString(),'Matched by hand: '+a+' with '+b]);$('run').click()});
+function view(){const r=reports()[$('rep').value];$('view').innerHTML=`<h2>${esc($('rep').value)}</h2><div class="scroll" style="overflow:auto"><table class="num">${r.map(x=>`<tr>${x.map(v=>`<td style="border:1px solid var(--line);padding:4px;vertical-align:top">${esc(typeof v==='number'?v.toLocaleString('en-PK'):v)}</td>`).join('')}</tr>`).join('')}</table></div>`}
+function cards(){const q=$('q').value.toLowerCase(),f=$('flt').value,s=$('sort').value;
+ let t=table().filter(r=>(!f||r[10]===f)&&(!q||r.join(' ').toLowerCase().includes(q)));
+ if(s==='d')t.sort((a,b)=>String(a[1]||a[5]).localeCompare(String(b[1]||b[5])));if(s==='a')t.sort((a,b)=>Math.abs(b[9])-Math.abs(a[9]));
+ const side=(n,r,i)=>`<div><b>Party ${n}</b><br>${r[i]?`${esc(r[i])}<br>${esc(r[i+1])}<br><span class="num">${r[i+2]?'Dr '+fmt(r[i+2]*100):''} ${r[i+3]?'Cr '+fmt(r[i+3]*100):''}</span>`:'Missing'}</div>`;
+ $('cards').innerHTML=t.map(r=>`<article class="${r[10]}"><b>${r[0]}. ${r[10]}</b>, difference <span class="num">${drcr(Math.round(r[9]*100))}</span><div class="two">${side('A',r,1)}${side('B',r,5)}</div><div>${esc(r[11])}</div><details><summary>Details</summary>${esc([r[12],r[13],r[14]&&'Who acts: '+r[14],'Source: '+r[15]].filter(Boolean).join('. '))}${last.rows[r[0]-1].a.length&&last.rows[r[0]-1].b.length?`<button class="noprint" data-rej="${r[0]-1}">Reject this match</button>`:''}</details></article>`).join('')||'<p>No lines match this filter.</p>'}
+$('out').addEventListener('click',e=>{const i=e.target.dataset.rej;if(i===undefined)return;rejected.add(last.rows[i].id);const g=mine.findIndex(m=>m.a.every(x=>last.rows[i].a.some(t=>t.source===x))&&m.b.every(x=>last.rows[i].b.some(t=>t.source===x)));if(g>=0)mine.splice(g,1);audit.push([new Date().toISOString(),'Rejected match '+last.rows[i].id]);$('run').click()});
+function workbook(){const wb=XLSX.utils.book_new(),color={Exact:'C6EFCE',Partial:'FFEB9C',Unreconciled:'FFC7CE'};
+ for(const[name,rows]of Object.entries({...reports(),'Audit trail':[['Time','Change'],...audit]})){const ws=XLSX.utils.aoa_to_sheet(rows),k=rows[0].indexOf('Status');
+  for(const a in ws){if(a[0]==='!')continue;const c=XLSX.utils.decode_cell(a),st=rows[c.r][k];if(typeof ws[a].v==='number'&&c.c)ws[a].z='#,##0.00';if(color[st])ws[a].s={fill:{patternType:'solid',fgColor:{rgb:color[st]}}}}
+  ws['!cols']=rows[0].map(()=>({wch:20}));XLSX.utils.book_append_sheet(wb,ws,name.slice(0,31))}
+ return new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})])}
+const getDL=async()=>window.claude?await window.claude.use('downloads'):{save:async({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}};
+async function enableDownloads(){const d=await getDL();if(!d||!$('xl'))return;
+ const save=async(filename,make)=>{try{await d.save({filename,data:make()})}catch(e){alertMsg('File not saved: '+e.message)}};
+ $('xl').hidden=$('csv').hidden=false;$('xl').onclick=()=>save('reconciliation.xlsx',workbook);
+ $('csv').onclick=()=>save('reconciliation.csv',()=>'\ufeff'+reports()[$('rep').value].map(r=>r.map(v=>{let s=String(v);if(typeof v==='string'&&/^[=+\-@]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'}).join(',')).join('\r\n'))}
+$('all').onchange=()=>{$('from').disabled=$('to').disabled=$('all').checked};
+let armed=false;$('clear').onclick=()=>{if(!armed){armed=true;$('clear').textContent='Tap again to erase everything';setTimeout(()=>{armed=false;$('clear').textContent='Clear and start new'},4000);return}
+ armed=false;$('clear').textContent='Clear and start new';for(const s of 'AB'){data[s]=[];seenFiles[s].clear();manual[s]=false;$('ob'+s).value='0';$('side'+s).value=s==='A'?'1':'-1';$('note'+s).textContent='';review(s)}
+ $('checked').checked=false;current=null;rejected.clear();mine.length=0;audit.length=0;last=null;$('out').innerHTML='';alertMsg('');$('nA').value='Party A';$('nB').value='Party B';$('basis').value='A';$('all').checked=true;$('all').onchange();$('tdays').value='3';$('tamt').value='0';scrollTo(0,0)};
+const F=['nA','nB','basis','obA','obB','sideA','sideB','from','to','tdays','tamt','gmax'],C2=['all','grp','checked'];let current=null,opened;
+const db=()=>opened||=new Promise((ok,no)=>{const r=indexedDB.open('ledger-reconciliation',1);r.onupgradeneeded=()=>r.result.createObjectStore('h',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const tx=async(mode,act)=>{const d=await db();return new Promise((ok,no)=>{const t=d.transaction('h',mode),r=act(t.objectStore('h'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)})};
+async function saveRec(){const rec={id:current?.id||Date.now()+'-'+Math.random().toString(36).slice(2),name:$('rname').value.trim()||'Untitled',saved:new Date().toISOString(),status:last.status,net:drcr(last.net)||'0.00',parties:last.names,data,f:F.map(i=>$(i).value),c:C2.map(i=>$(i).checked),rejected:[...rejected],mine,audit};
+ try{await tx('readwrite',o=>o.put(rec));current={id:rec.id,name:rec.name};$('save').textContent='Saved. Tap to save changes again'}catch(e){alertMsg('Not saved. This browser is blocking or out of storage.')}}
+async function showHistory(){try{const q=$('find').value.toLowerCase(),all=(await tx('readonly',o=>o.getAll())).sort((a,b)=>b.saved.localeCompare(a.saved));
+ $('list').innerHTML=all.filter(r=>(r.name+' '+r.parties.A+' '+r.parties.B).toLowerCase().includes(q)).map(r=>`<article><b>${esc(r.name)}</b><br>${esc(r.parties.A)} and ${esc(r.parties.B)}<br>${esc(r.status)}, difference ${esc(r.net)}<br>Saved ${esc(new Date(r.saved).toLocaleString())}<div class="two"><button data-open="${esc(r.id)}">Open</button><button data-del="${esc(r.id)}">Delete</button></div></article>`).join('')||'<p>No saved reconciliations found.</p>'}catch(e){$('list').textContent='History is not available in this browser.'}}
+function tab(h){$('work').hidden=h;$('hist').hidden=!h;$('tabW').setAttribute('aria-pressed',!h);$('tabH').setAttribute('aria-pressed',h);if(h)showHistory()}
+$('tabW').onclick=()=>tab(false);$('tabH').onclick=()=>tab(true);$('find').oninput=showHistory;
+$('list').onclick=async e=>{const b=e.target,{open,del}=b.dataset;
+ if(del){if(b.textContent!=='Tap again to delete'){b.textContent='Tap again to delete';return}await tx('readwrite',o=>o.delete(del));if(current?.id===del)current=null;showHistory()}
+ if(open){const r=await tx('readonly',o=>o.get(open));for(const s of 'AB'){data[s]=r.data[s];seenFiles[s]=new Set(data[s].map(x=>x.hash).filter(Boolean));manual[s]=true;$('note'+s).textContent='Loaded from history';review(s)}
+  F.forEach((i,n)=>$(i).value=r.f[n]);C2.forEach((i,n)=>$(i).checked=r.c[n]);$('from').disabled=$('to').disabled=$('all').checked;
+  rejected.clear();r.rejected.forEach(x=>rejected.add(x));mine.length=0;mine.push(...r.mine);audit.length=0;audit.push(...r.audit);current={id:r.id,name:r.name};tab(false);$('run').click();$('out').scrollIntoView()}};
+$('backup').onclick=async()=>{try{const d=await getDL();if(!d)throw Error('downloads are not available here');await d.save({filename:'reconciliation-backup.json',data:JSON.stringify(await tx('readonly',o=>o.getAll()))})}catch(e){$('hmsg').textContent='Backup not saved: '+e.message}};
+$('restore').onchange=async e=>{try{const list=JSON.parse(await e.target.files[0].text());if(!Array.isArray(list)||!list.every(r=>r.id&&r.data&&r.parties&&r.saved))throw 0;
+  const have=new Set(await tx('readonly',o=>o.getAllKeys()));let n=0;for(const r of list)if(!have.has(r.id)){await tx('readwrite',o=>o.put(r));n++}$('hmsg').textContent=`Restored ${n}. Skipped ${list.length-n} already saved.`;showHistory()}catch(x){$('hmsg').textContent='That file is not a valid backup.'}e.target.value=''};
+$('run').addEventListener('click',e=>{if(e.isTrusted&&last)$('out').scrollIntoView()});
+const now=new Date();$('to').value=new Date(now-now.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+</script></body></html>
